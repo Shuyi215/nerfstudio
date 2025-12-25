@@ -133,7 +133,61 @@ class PixelSampler:
                 nonzero_indices = torch.nonzero(mask[..., 0], as_tuple=False)
                 chosen_indices = random.sample(range(len(nonzero_indices)), k=batch_size)
                 indices = nonzero_indices[chosen_indices]
+        # # --- 插入可视化检查开始 ---
+        # # --- 打印当前 Batch 中所有图片的可视化 ---
+        # try:
+        #     import matplotlib.pyplot as plt
+        #     import math
 
+        #     # 1. 找出这个 Batch 里包含哪些图片索引
+        #     unique_indices = torch.unique(indices[:, 0]).cpu().tolist()
+        #     num_unique_imgs = len(unique_indices)
+            
+        #     # 2. 动态计算网格布局 (例如 10张图转为 2x5 或 3x4)
+        #     cols = min(4, num_unique_imgs) # 最多每行 4 张图
+        #     rows = math.ceil(num_unique_imgs / cols)
+            
+        #     fig, axes = plt.subplots(rows, cols, figsize=(cols * 5, rows * 5), squeeze=False)
+            
+        #     for i, img_id in enumerate(unique_indices):
+        #         r, c = divmod(i, cols)
+        #         ax = axes[r][c]
+                
+        #         # 获取该图片的采样点坐标
+        #         img_mask = (indices[:, 0] == img_id)
+        #         curr_points = indices[img_mask].cpu().numpy()
+                
+        #         # 获取该图片的 Mask 底图
+        #         if mask is not None:
+        #             # mask: [N, H, W, 1]
+        #             m_np = mask[int(img_id), ..., 0].cpu().numpy()
+        #             ax.imshow(m_np, cmap='gray', alpha=0.3)
+                
+        #         # 绘制红色采样点 (x=index 2, y=index 1)
+        #         ax.scatter(curr_points[:, 2], curr_points[:, 1], 
+        #                    s=2, c='red', alpha=0.7)
+                
+        #         ax.set_title(f"Img ID: {int(img_id)} | Points: {len(curr_points)}")
+        #         ax.axis('off')
+
+        #     # 隐藏多余的子图格子
+        #     for j in range(i + 1, rows * cols):
+        #         axes[divmod(j, cols)].axis('off')
+
+        #     plt.tight_layout()
+        #     save_path = f"batch_sampling_method_step0.png"
+        #     plt.savefig(save_path)
+        #     plt.close()
+        #     print(f"Successfully saved multi-image sampling debug to {save_path}")
+
+        # except Exception as e:
+        #     print(f"Multi-image visualization failed: {e}")
+            
+        # c, y, x = (i.flatten() for i in torch.split(indices, 1, dim=-1))
+        # invalid = (~mask[..., 0][c, y, x].bool()).sum()
+        # print("invalid inside sample_method:", invalid.item())
+        # # --- 插入可视化检查结束 ---
+        
         return indices
 
     def sample_method_equirectangular(
@@ -264,8 +318,14 @@ class PixelSampler:
             else:
                 indices = self.sample_method(num_rays_per_batch, num_images, image_height, image_width, device=device)
 
-        c, y, x = (i.flatten() for i in torch.split(indices, 1, dim=-1))
-        c, y, x = c.cpu(), y.cpu(), x.cpu()
+        # local_c, local_y, local_x = (i.flatten() for i in torch.split(indices, 1, dim=-1))
+        # c, y, x = local_c.cpu(), local_y.cpu(), local_x.cpu()
+        # 调试 mask 违规情况
+        # Clone to preserve the local (per-batch) indices before we remap to absolute image_idx
+        local_c, local_y, local_x = (
+            i.flatten().clone() for i in torch.split(indices, 1, dim=-1)
+        )
+        c, y, x = local_c.cpu(), local_y.cpu(), local_x.cpu()
         collated_batch = {
             key: value[c, y, x] for key, value in batch.items() if key != "image_idx" and value is not None
         }
@@ -274,9 +334,19 @@ class PixelSampler:
         # Needed to correct the random indices to their actual camera idx locations.
         indices[:, 0] = batch["image_idx"][c]
         collated_batch["indices"] = indices  # with the abs camera indices
+
+        # Verify mask compliance using local indices (before remapping)
+        if "mask" in batch and not self.config.ignore_mask:
+            m = batch["mask"]
+            violations = (~m[local_c.long(), local_y.long(), local_x.long(), 0].bool()).sum()
+            if violations > 0:
+                print(
+                    f"[WARNING] Mask violation detected: {violations} out of {num_rays_per_batch} samples are outside mask"
+                )
+
         if keep_full_image:
             collated_batch["full_image"] = batch["image"]
-
+        
         return collated_batch
 
     def collate_image_dataset_batch_list(self, batch: Dict, num_rays_per_batch: int, keep_full_image: bool = False):

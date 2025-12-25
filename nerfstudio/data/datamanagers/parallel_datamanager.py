@@ -97,9 +97,43 @@ class DataProcessor(mp.Process):  # type: ignore
     def run(self):
         """Append out queue in parallel with ray bundles and batches."""
         self.cache_images()
+        # # --- 插入可视化检查代码开始 ---
+        # has_visualized = False 
+        # # --- 插入可视化检查代码结束 ---
         while True:
             batch = self.pixel_sampler.sample(self.img_data)
             ray_indices = batch["indices"]
+            # # --- 可视化逻辑 ---
+            # if not has_visualized:
+            #     try:
+            #         import matplotlib.pyplot as plt
+            #         import numpy as np
+                    
+            #         # 提取当前 Batch 采样的像素坐标 (N, 3) -> [img_idx, y, x]
+            #         indices = ray_indices.cpu().numpy()
+            #         img_idx = int(indices[0, 0]) # 取当前批次的第一个图像索引
+                    
+            #         # 过滤出属于该 img_idx 的所有像素点
+            #         current_img_points = indices[indices[:, 0] == img_idx]
+                    
+            #         plt.figure(figsize=(10, 10))
+            #         # 绘制背景图（如果有缓存的话）
+            #         if "image" in self.img_data:
+            #             background = self.img_data["image"][img_idx].cpu().numpy()
+            #             plt.imshow(background)
+                    
+            #         # 绘制采样点 (x 是第2列, y 是第1列)
+            #         plt.scatter(current_img_points[:, 2], current_img_points[:, 1], 
+            #                     s=2, c='red', label='Sampled Rays')
+                    
+            #         plt.title(f"Check Mask Effectiveness - Image {img_idx}")
+            #         plt.savefig("debug_sampling_mask.png")
+            #         plt.close()
+            #         CONSOLE.log(f"[bold green]可视化检查已保存至: debug_sampling_mask.png")
+            #         has_visualized = True
+            #     except Exception as e:
+            #         CONSOLE.log(f"[yellow]可视化检查失败: {e}")
+            # # -----------------
             ray_bundle: RayBundle = self.ray_generator(ray_indices)
             # check that GPUs are available
             if torch.cuda.is_available():

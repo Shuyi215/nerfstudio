@@ -73,7 +73,7 @@ class RAdamOptimizerConfig(OptimizerConfig):
 class Optimizers:
     """A set of optimizers.
 
-    Args:
+    Args:optimizers
         config: The optimizer configuration object.
         param_groups: A dictionary of parameter groups to optimize.
     """

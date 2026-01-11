@@ -531,64 +531,11 @@ class VanillaDataManager(DataManager, Generic[TDataset]):
         """Returns the next batch of data from the train dataloader."""
         self.train_count += 1
         image_batch = next(self.iter_train_image_dataloader)
-        # has mask?", "mask" in image_batch, "mask mean", image_batch["mask"].float().mean())  
         assert self.train_pixel_sampler is not None
         assert isinstance(image_batch, dict)
         batch = self.train_pixel_sampler.sample(image_batch)
         ray_indices = batch["indices"]
         ray_bundle = self.train_ray_generator(ray_indices)
-        # --- 增强型可视化检查代码 ---
-        try:
-            import matplotlib.pyplot as plt
-            import math
-            import torch
-
-            # 1) 当前 batch 覆盖的绝对图像索引
-            unique_indices = torch.unique(ray_indices[:, 0]).cpu().tolist()
-            num_unique_imgs = len(unique_indices)
-            cols = min(4, num_unique_imgs)
-            rows = math.ceil(num_unique_imgs / cols)
-
-            fig, axes = plt.subplots(rows, cols, figsize=(cols * 5, rows * 5), squeeze=False)
-
-            for i, img_idx in enumerate(unique_indices):
-                img_idx = int(img_idx)
-                r, c = divmod(i, cols)
-                ax = axes[r][c]
-
-                # 采样点（使用绝对索引过滤）
-                mask_for_this_img = (ray_indices[:, 0] == img_idx)
-                sampled_coords = ray_indices[mask_for_this_img][:, 1:].cpu().numpy()
-
-                # 显示 mask：灰底，前景白，不叠加原图
-                if "mask" in image_batch:
-                    if isinstance(image_batch["mask"], list):
-                        curr_mask = image_batch["mask"][img_idx].cpu().numpy()
-                    else:
-                        curr_mask = image_batch["mask"][img_idx].cpu().numpy()
-                    m_np = curr_mask[..., 0].astype(float)
-                    ax.imshow(m_np, cmap='gray', alpha=0.3)
-                else:
-                    ax.imshow([[0.0]], cmap='gray')
-
-                # 采样点（红色）
-                ax.scatter(sampled_coords[:, 1], sampled_coords[:, 0], s=2, c='red', alpha=0.7)
-                ax.set_title(f"Img ID: {img_idx} | Points: {len(sampled_coords)}")
-                ax.axis('off')
-
-            # 3) 隐藏多余格子
-            for j in range(i + 1, rows * cols):
-                axes[divmod(j, cols)].axis('off')
-
-            plt.tight_layout()
-            save_name = f"debug_ray_indices_step0.png"
-            plt.savefig(save_name)
-            plt.close()
-            CONSOLE.log(f"[bold green]Batch 全图采样检查已保存: {save_name}")
-
-        except Exception as e:
-            CONSOLE.log(f"[bold yellow]Batch 全图可视化失败: {e}")
-        # --- 增强型可视化检查代码结束 ---
         return ray_bundle, batch
 
     def next_eval(self, step: int) -> Tuple[RayBundle, Dict]:

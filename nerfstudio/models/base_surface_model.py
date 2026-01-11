@@ -297,8 +297,9 @@ class SurfaceModel(Model):
 
             # foreground mask loss
             if "fg_mask" in batch and self.config.fg_mask_loss_mult > 0.0:
-                fg_label = batch["fg_mask"].float().to(self.device)
-                weights_sum = outputs["weights"].sum(dim=1).clip(1e-3, 1.0 - 1e-3)
+                fg_label = batch["fg_mask"].float().to(self.device).clip(0.0, 1.0)
+                weights_sum = outputs["weights"].sum(dim=1)
+                weights_sum = torch.nan_to_num(weights_sum, nan=0.0).clip(1e-3, 1.0 - 1e-3)
                 loss_dict["fg_mask_loss"] = (
                     F.binary_cross_entropy(weights_sum, fg_label) * self.config.fg_mask_loss_mult
                 )
